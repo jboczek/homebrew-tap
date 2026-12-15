@@ -51,15 +51,11 @@ tag = ENV.fetch("TAG")
 source_repository = ENV.fetch("SOURCE_REPOSITORY", "jboczek/skills-manager")
 fail_unless(tag.match?(/\Av\d+\.\d+\.\d+\z/), "invalid release tag: #{tag}")
 version = tag.delete_prefix("v")
-archive_names = [
-  "skills-manager-#{tag}-aarch64-apple-darwin.tar.gz",
-  "skills-manager-#{tag}-x86_64-apple-darwin.tar.gz",
-]
-asset_names = archive_names + ["SHA256SUMS"]
-
 release = JSON.parse(gh_output("release", "view", tag, "--repo", source_repository, "--json", "isDraft,assets"))
 fail_unless(!release.fetch("isDraft"), "source release #{tag} is still a draft")
-fail_unless(release.fetch("assets").map { |asset| asset.fetch("name") }.sort == asset_names.sort, "source release assets are not exact")
+archive_names = PublisherContract.release_archives(tag, release.fetch("assets").map { |asset| asset.fetch("name") })
+fail_unless(archive_names, "source release assets are not exact")
+asset_names = archive_names + ["SHA256SUMS"]
 
 Dir.mktmpdir("skills-manager-tap") do |download_dir|
   asset_names.each do |asset|
@@ -67,20 +63,24 @@ Dir.mktmpdir("skills-manager-tap") do |download_dir|
   end
 
   sum_lines = File.readlines(File.join(download_dir, "SHA256SUMS"), chomp: true).reject(&:empty?)
-  fail_unless(sum_lines.length == 2, "SHA256SUMS must contain exactly two entries")
+  fail_unless(sum_lines.length == archive_names.length, "SHA256SUMS has an unexpected number of entries")
   sums = sum_lines.to_h do |line|
-    checksum, name = line.split
+    fields = line.split
+    fail_unless(fields.length == 2, "invalid SHA256SUMS entry")
+    checksum, name = fields
     [name, checksum]
   end
-  fail_unless(sums.keys.sort == archive_names.sort, "SHA256SUMS does not list exactly both archives")
+  fail_unless(sums.keys.sort == archive_names.sort, "SHA256SUMS does not list exactly the release archives")
   fail_unless(sums.values.all? { |checksum| checksum.match?(/\A[0-9a-fA-F]{64}\z/) }, "SHA256SUMS contains an invalid digest")
 
   archive_names.each do |asset|
     path = File.join(download_dir, asset)
     checksum = Digest::SHA256.file(path).hexdigest
     fail_unless(sums.fetch(asset) == checksum, "checksum mismatch for #{asset}")
-    entries = `tar -tzf #{Shellwords.escape(path)}`.lines.map { |line| line.chomp.delete_suffix("/") }.sort
-    fail_unless(entries == %w[LICENSE README.md skills-manager], "invalid archive layout for #{asset}")
+    if asset.end_with?(".tar.gz")
+      entries = `tar -tzf #{Shellwords.escape(path)}`.lines.map { |line| line.chomp.delete_suffix("/") }.sort
+      fail_unless(entries == %w[LICENSE README.md skills-manager], "invalid archive layout for #{asset}")
+    end
     system(
       "gh", "attestation", "verify", path, "-R", source_repository,
       "--signer-workflow", "#{source_repository}/.github/workflows/release.yml",

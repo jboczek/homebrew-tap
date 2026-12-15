@@ -6,6 +6,16 @@ class PublisherContractTest < Minitest::Test
   ARM_SHA = "a" * 64
   INTEL_SHA = "b" * 64
 
+  def test_archive_set_supports_old_and_combined_releases
+    tag = "v#{VERSION}"
+    mac = %W[skills-manager-#{tag}-aarch64-apple-darwin.tar.gz skills-manager-#{tag}-x86_64-apple-darwin.tar.gz]
+    zip = "skills-manager-#{tag}-x86_64-pc-windows-msvc.zip"
+    assert_equal mac, PublisherContract.release_archives(tag, mac + ["SHA256SUMS"])
+    assert_equal mac + [zip], PublisherContract.release_archives(tag, [zip, "SHA256SUMS"] + mac)
+    assert_nil PublisherContract.release_archives(tag, mac + ["SHA256SUMS", "other.zip"])
+    assert_nil PublisherContract.release_archives(tag, mac.drop(1) + [zip, "SHA256SUMS"])
+  end
+
   def test_formula_is_architecture_specific_and_installs_the_binary
     formula = PublisherContract.render_formula(VERSION, ARM_SHA, INTEL_SHA)
 

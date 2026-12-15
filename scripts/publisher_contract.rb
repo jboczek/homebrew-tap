@@ -1,4 +1,10 @@
 module PublisherContract
+  def self.release_archives(tag, assets)
+    mac = %W[skills-manager-#{tag}-aarch64-apple-darwin.tar.gz skills-manager-#{tag}-x86_64-apple-darwin.tar.gz]
+    combined = mac + ["skills-manager-#{tag}-x86_64-pc-windows-msvc.zip"]
+    [mac, combined].find { |archives| (archives + ["SHA256SUMS"]).sort == assets.sort }
+  end
+
   def self.valid_version?(version)
     version.match?(/\A\d+\.\d+\.\d+\z/)
   end
